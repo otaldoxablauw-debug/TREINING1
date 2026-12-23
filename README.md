@@ -1,0 +1,2 @@
+# TREINING1
+Aa
