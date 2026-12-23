@@ -1,0 +1,1121 @@
+// Stats: "Auth" : '["0-Games", "1-Wins", "2-Draws", "3-Losses", "4-Winrate", "5-Goals", "6-Assists", "7-GK", "8-CS", "9-CS%", "10-Role", "11-Nick"]'
+
+/* ==================== VARIÁVEIS ==================== */
+
+/* SALA */
+const roomName = "Vem treinar!";
+const botName = "Treinador";
+const maxPlayers = 30; // Limite de 30 pessoas na sala
+const roomPublic = true; // Sala aberta / pública
+const geo = { code: "PT", lat: 39.3, lon: -8.2 };
+
+const room = HBInit({
+	roomName: roomName,
+	maxPlayers: maxPlayers,
+	public: roomPublic,
+	playerName: botName,
+	geo: geo
+});
+
+const scoreLimitClassic = 3;
+const scoreLimitBig = 3;
+const timeLimitClassic = 3;
+const timeLimitBig = 3;
+
+room.setTeamsLock(true);
+
+const adminPassword = "adm157244";
+console.log("Senha ADM configurada: !claim " + adminPassword);
+
+/* ESTÁDIOS */
+const playerRadius = 15;
+var ballRadius = 10;
+const triggerDistance = playerRadius + ballRadius + 0.01;
+
+// Mapa de treino (sem gol, usando a base do seu script)
+var treinoMap = '{"name":"Treino Livre","width":420,"height":200,"spawnDistance":170,"bg":{"type":"grass","width":370,"height":170,"kickOffRadius":75,"cornerRadius":0},"vertexes":[{"x":-370,"y":170,"trait":"ballArea"},{"x":-370,"y":64,"trait":"ballArea"},{"x":-370,"y":-64,"trait":"ballArea"},{"x":-370,"y":-170,"trait":"ballArea"},{"x":370,"y":170,"trait":"ballArea"},{"x":370,"y":64,"trait":"ballArea"},{"x":370,"y":-64,"trait":"ballArea"},{"x":370,"y":-170,"trait":"ballArea"},{"x":0,"y":200,"trait":"kickOffBarrier"},{"x":0,"y":75,"trait":"kickOffBarrier"},{"x":0,"y":-75,"trait":"kickOffBarrier"},{"x":0,"y":-200,"trait":"kickOffBarrier"},{"x":-380,"y":-64,"trait":"goalNet"},{"x":-400,"y":-44,"trait":"goalNet"},{"x":-400,"y":44,"trait":"goalNet"},{"x":-380,"y":64,"trait":"goalNet"},{"x":380,"y":-64,"trait":"goalNet"},{"x":400,"y":-44,"trait":"goalNet"},{"x":400,"y":44,"trait":"goalNet"},{"x":380,"y":64,"trait":"goalNet"}],"segments":[{"v0":0,"v1":1,"trait":"ballArea"},{"v0":2,"v1":3,"trait":"ballArea"},{"v0":4,"v1":5,"trait":"ballArea"},{"v0":6,"v1":7,"trait":"ballArea"},{"v0":12,"v1":13,"trait":"goalNet","curve":-90},{"v0":13,"v1":14,"trait":"goalNet"},{"v0":14,"v1":15,"trait":"goalNet","curve":-90},{"v0":16,"v1":17,"trait":"goalNet","curve":90},{"v0":17,"v1":18,"trait":"goalNet"},{"v0":18,"v1":19,"trait":"goalNet","curve":90},{"v0":8,"v1":9,"trait":"kickOffBarrier"},{"v0":9,"v1":10,"trait":"kickOffBarrier","curve":180,"cGroup":["blueKO"]},{"v0":9,"v1":10,"trait":"kickOffBarrier","curve":-180,"cGroup":["redKO"]},{"v0":10,"v1":11,"trait":"kickOffBarrier"}],"goals":[],"discs":[{"pos":[-370,64],"trait":"goalPost","color":"FFCCCC"},{"pos":[-370,-64],"trait":"goalPost","color":"FFCCCC"},{"pos":[370,64],"trait":"goalPost","color":"CCCCFF"},{"pos":[370,-64],"trait":"goalPost","color":"CCCCFF"}],"planes":[{"normal":[0,1],"dist":-170,"trait":"ballArea"},{"normal":[0,-1],"dist":-170,"trait":"ballArea"},{"normal":[0,1],"dist":-200,"bCoef":0.1},{"normal":[0,-1],"dist":-200,"bCoef":0.1},{"normal":[1,0],"dist":-420,"bCoef":0.1},{"normal":[-1,0],"dist":-420,"bCoef":0.1}],"traits":{"ballArea":{"vis":false,"bCoef":1,"cMask":["ball"]},"goalPost":{"radius":8,"invMass":0,"bCoef":0.5},"goalNet":{"vis":true,"bCoef":0.1,"cMask":["ball"]},"kickOffBarrier":{"vis":false,"bCoef":0.1,"cGroup":["redKO","blueKO"],"cMask":["red","blue"]}}}';
+
+// Mapas padrão para cada modalidade (pode substituir pelo JSON minificado dos seus mapas customizados se quiser)
+var mapX1 = "Classic";   // 1 a 4 jogadores
+var mapX3 = "Small";     // 5 a 6 jogadores
+var mapX4 = "Big";       // 7 a 8 jogadores
+var mapX5 = "Rounded";   // 9 jogadores
+var mapX7 = "Huge";      // 10+ jogadores
+
+/* OPÇÕES */
+var afkLimitSeconds = 60; // Tempo total até aviso de AFK (sem kick)
+var drawTimeLimit = Infinity;
+var maxTeamSize = 7;
+var slowMode = 0;
+
+/* TIMES E JOGADORES */
+const Team = { SPECTATORS: 0, RED: 1, BLUE: 2 };
+var extendedP = [];
+// eP: [0]ID, [1]AUTH, [2]CONN, [3]AFK, [4]ACT_TICKS, [5]GK_TICKS, [6]MUTE, [7]COLOR, [8]AFK_WARNED
+const eP = { ID: 0, AUTH: 1, CONN: 2, AFK: 3, ACT: 4, GK: 5, MUTE: 6, COLOR: 7, WARN: 8 };
+const Ss = { GA: 0, WI: 1, DR: 2, LS: 3, WR: 4, GL: 5, AS: 6, GK: 7, CS: 8, CP: 9, RL: 10, NK: 11 };
+
+var players = [];
+var teamR = [];
+var teamB = [];
+var teamS = [];
+
+/* CORES ÚNICAS PARA CADA JOGADOR NO CHAT */
+const chatPalette = [
+	0x55EFC4, 0x74B9FF, 0xA29BFE, 0xFD79A8, 0xFFEAA7,
+	0xFAB1A0, 0x81ECEC, 0x00CEC9, 0xE17055, 0x55A630,
+	0xFDCB6E, 0xFF7675, 0xBADC58, 0x7ED6DF, 0xE056FD,
+	0x686DE0
+];
+var colorIndex = 0;
+
+/* CARGOS COM EMOJI (por Gols, Assists e Clean Sheets) */
+function getPlayerBadge(stats) {
+	if (!stats) return { tag: "🌱 [Novato]", color: 0xDFE4EA };
+
+	var role = stats[Ss.RL];
+	if (role === "master") return { tag: "👑 [Dono]", color: 0xFF4757 };
+	if (role === "admin") return { tag: "🛡️ [Admin]", color: 0xFFA502 };
+
+	var goals = stats[Ss.GL] || 0;
+	var assists = stats[Ss.AS] || 0;
+	var cs = stats[Ss.CS] || 0;
+	var games = stats[Ss.GA] || 0;
+
+	// Cargos de Gols
+	if (goals >= 1000) return { tag: "🔥 [Lenda do Gol]", color: 0xFF6B81 };
+	if (goals >= 500)  return { tag: "⚽ [Artilheiro]", color: 0xECCC68 };
+	if (goals >= 350)  return { tag: "🚀 [Avançado]", color: 0xFF9F43 };
+	if (goals >= 200)  return { tag: "⭐ [Intermediário]", color: 0x70A1FF };
+
+	// Cargos de Goleiro / Clean Sheets
+	if (cs >= 100) return { tag: "🧱 [Muralha]", color: 0x2ED573 };
+	if (cs >= 40)  return { tag: "🧤 [Goleiro]", color: 0x1E90FF };
+
+	// Cargos de Assistências
+	if (assists >= 150) return { tag: "🧘 [Monge]", color: 0x9B59B6 };
+	if (assists >= 80)  return { tag: "🍽️ [Garçom]", color: 0x1ABC9C };
+	if (assists >= 30)  return { tag: "🛠️ [Servente]", color: 0xA4B0BE };
+
+	// Cargo de Experiência (Jogos)
+	if (games >= 50) return { tag: "🎯 [Veterano]", color: 0x55EFC4 };
+
+	return { tag: "🌱 [Novato]", color: 0xDFE4EA };
+}
+
+/* ESTADO DO JOGO */
+var currentMode = "treino"; // "treino" ou "partida"
+var lastTeamTouched = null;
+var lastPlayersTouched = [null, null];
+var countAFK = false;
+var activePlay = false;
+var goldenGoal = false;
+var SMSet = new Set();
+var banList = [];
+
+/* ESTATÍSTICAS */
+var game = null;
+var GKList = ["", ""];
+var Rposs = 0;
+var Bposs = 0;
+var point = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
+var ballSpeed = 0;
+var lastWinner = Team.SPECTATORS;
+var streak = 0;
+var allBlues = [];
+var allReds = [];
+
+/* MENSAGENS PERSONALIZADAS DE GOL (BRABAS E CRIATIVAS) */
+const goalPhrases = [
+	"PINTURA! QUE GOLAÇO ABSURDO!",
+	"ONDE A CORUJA DORME! Sem chance pro goleiro!",
+	"DEUS DA BOLA! Rasgou a rede!",
+	"CAIXA! Frio e calculista na finalização!",
+	"QUE PANCADA! Até a trave tremeu!",
+	"CHAMEM O SAMU pro goleiro que ficou procurando a bola!",
+	"OBRA DE ARTE! Merece placa no estádio!",
+	"NA GAVETA! Chutou com o coração e a mira de sniper!",
+	"BALANÇOU A REDE! Pode pedir música?",
+	"QUE CATEGORIA! Humilhou a marcação!",
+	"MÍSSIL TELEGUIDADO! A bola saiu cantando pneu!",
+	"SIMPLESMENTE IMPOSSÍVEL! Nem o telão acompanhou esse lance!",
+	"AULAS E AULAS! Que finalização de respeito!",
+	"QUE BOMBA! A rede pediu arrego na hora!"
+];
+
+const ownGoalPhrases = [
+	"EITA! Mandou contra o próprio patrimônio!",
+	"AJUDA AÍ! Goleiro do outro time agradece!",
+	"PÉ DE PANTUFA! Entregou a paçoca e fez contra!",
+	"QUE FAZE! Até o juiz ficou sem entender esse gol contra!",
+	"GOL CONTRA! Deu mole e guardou na própria rede!",
+	"ALGUÉM TIRA A CHUTEIRA DELE! Fez contra sem querer (ou será?)",
+	"ACONTECE NAS MELHORES FAMÍLIAS... mas doeu!",
+	"QUE ISSO, COMPANHEIRO?! Ajudou o adversário na maior cara dura!",
+	"CARIMBOU O PRÓPRIO GOL! O goleiro olhou sem acreditar!"
+];
+
+/* FRASES DE ZOEIRA LEVE PARA !random #id (RESENHA VARIADA) */
+const randomRoastPhrases = [
+	"{target} tá jogando de olho fechado ou é só talento escondido mesmo?",
+	"Dizem que a bola treme quando chega perto de {target}... só não sabemos se é de medo ou de riso!",
+	"{target} pediu um GPS pra achar o gol adversário hoje!",
+	"O bot analisou o lance de {target} e concluiu: 100% vontade, 0% mira (brincadeira, confia!).",
+	"{target} tem mais toque na parede do que no gol até agora!",
+	"Alerta de lenda: se {target} acertar o próximo chute, vai chover!",
+	"{target} entrou em campo hoje no modo econômico de energia.",
+	"Segundo o VAR, o último drible de {target} ainda está sendo procurado.",
+	"{target} é tipo café sem açúcar: difícil de engolir na marcação, mas às vezes acorda o time!",
+	"Se correr fosse gol, {target} já era Bola de Ouro!",
+	"A bola até fez curva quando viu {target} chegando... respeito ou susto?",
+	"{target} achou que o campo era pista de patinação hoje, só deslize!",
+	"O goleiro do outro time mandou agradecer a {target} pelos passes de presente!",
+	"{target} tá treinando invisibilidade em campo: ninguém vê marcando, ninguém vê atacando!",
+	"Se {target} errar mais um chute, a trave vai pedir proteção policial!",
+	"O bot rodou uma simulação e o resultado de {target} foi: 'tenta de novo na próxima'.",
+	"{target} tem mais pose de craque do que finalização no pé!",
+	"Cuidado com {target}: quando encosta na bola, até o vento muda de direção!",
+	"{target} foi dar um drible e acabou driblando a própria lógica do jogo!",
+	"A torcida gritou 'É GOOOOL' quando {target} chutou... mas a bola foi parar na arquibancada!",
+	"{target} tá jogando com ping de Marte ou é só estilo próprio?",
+	"Se {target} acerta esse lance, o estádio vinha abaixo — mas ficou só na promessa!",
+	"{target} virou lenda urbana: todo mundo fala, poucos veem acertar o alvo!",
+	"O treinador anotou no caderninho: 'observar {target} com bastante calma'."
+];
+
+/* FRASES DE ELOGIO PARA !good #id */
+const goodPraisePhrases = [
+	"{target} tá jogando o fino da bola hoje! Respeita o craque!",
+	"Pode aplaudir de pé: {target} entrou em campo com régua, compasso e muita classe!",
+	"Que visão de jogo absurda de {target}! Tá lendo a partida três lances na frente!",
+	"{target} não brinca em serviço: cada toque tem cheiro de perigo pro adversário!",
+	"O treinador assina embaixo: {target} tá voando baixo hoje!",
+	"A marcação chora quando vê {target} vindo com a bola colada no pé!",
+	"{target} tá com a régua calibrada hoje — passe, drible e presença de craque!",
+	"Modo turbo ativado: {target} tá carregando o time nas costas com muita moral!",
+	"Se tem lance bonito na sala, pode ter certeza que {target} tá no meio!",
+	"{target} tá jogando de terno hoje! Pura elegância em campo!",
+	"A torcida já sabe: quando {target} pega a bola, vem coisa boa!",
+	"{target} tá com frieza de cirurgião e intensidade de final de campeonato!",
+	"Nível altíssimo de {target} hoje! Quem marca sofre!",
+	"{target} virou referência em campo — controle, velocidade e muita resenha boa!"
+];
+
+/* UNIFORMES (UNIS) VARIADOS PARA OS TIMES */
+const teamUniforms = [
+	{
+		name: "Clássico Brasil x Argentina",
+		red:  { angle: 0, textColor: 0x009C3B, colors: [0xFFDF00] },
+		blue: { angle: 90, textColor: 0x000000, colors: [0x74ACDF, 0xFFFFFF, 0x74ACDF] }
+	},
+	{
+		name: "Fogo x Gelo",
+		red:  { angle: 45, textColor: 0xFFEAA7, colors: [0xD63031, 0xFF7675, 0xE17055] },
+		blue: { angle: 45, textColor: 0xFFFFFF, colors: [0x0984E3, 0x74B9FF, 0x00CEC9] }
+	},
+	{
+		name: "Flamengo x Real Madrid",
+		red:  { angle: 90, textColor: 0xFFFFFF, colors: [0xCC0000, 0x000000, 0xCC0000] },
+		blue: { angle: 0, textColor: 0x000000, colors: [0xFFFFFF] }
+	},
+	{
+		name: "Neon Cyber",
+		red:  { angle: 60, textColor: 0xFFFFFF, colors: [0xE056FD, 0x130F40] },
+		blue: { angle: 60, textColor: 0x130F40, colors: [0x00D2D3, 0x54A0FF] }
+	},
+	{
+		name: "Ouro Preto x Prata Azul",
+		red:  { angle: 30, textColor: 0xF1C40F, colors: [0x1E272E, 0x2C3E50] },
+		blue: { angle: 30, textColor: 0xFFFFFF, colors: [0x2980B9, 0x6DD5FA] }
+	}
+];
+var currentUniIndex = 0;
+
+function aplicarUniforme(idx) {
+	if (idx === undefined || idx === null) {
+		idx = currentUniIndex % teamUniforms.length;
+		currentUniIndex++;
+	}
+	var uni = teamUniforms[idx];
+	room.setTeamColors(Team.RED, uni.red.angle, uni.red.textColor, uni.red.colors);
+	room.setTeamColors(Team.BLUE, uni.blue.angle, uni.blue.textColor, uni.blue.colors);
+	return uni.name;
+}
+
+/* EQUILÍBRIO AUTOMÁTICO DE LADOS (SEM LAG) */
+function equilibrarLados() {
+	updateTeams();
+	// Move reservas se houver espaço e diferença de tamanho
+	var diff = Math.abs(teamR.length - teamB.length);
+	if (diff >= 2) {
+		if (teamR.length > teamB.length) {
+			var moveCount = Math.floor(diff / 2);
+			for (var i = 0; i < moveCount; i++) {
+				room.setPlayerTeam(teamR[teamR.length - 1 - i].id, Team.BLUE);
+			}
+		} else {
+			var moveCountB = Math.floor(diff / 2);
+			for (var j = 0; j < moveCountB; j++) {
+				room.setPlayerTeam(teamB[teamB.length - 1 - j].id, Team.RED);
+			}
+		}
+		updateTeams();
+	}
+	// Se ainda faltar 1 jogador para igualar e tiver spec, puxa o primeiro da fila
+	if (teamR.length < teamB.length && teamS.length > 0) {
+		room.setPlayerTeam(teamS[0].id, Team.RED);
+	} else if (teamB.length < teamR.length && teamS.length > 0) {
+		room.setPlayerTeam(teamS[0].id, Team.BLUE);
+	}
+}
+
+/* AUXILIARES */
+var checkTimeVariable = false;
+var statNumber = 0;
+var endGameVariable = false;
+var resettingTeams = false;
+var statInterval = 6; // minutos
+
+/* INICIALIZAÇÃO */
+carregarMapaTreino();
+
+/* OBJETOS */
+function Goal(time, team, striker, assist) {
+	this.time = time;
+	this.team = team;
+	this.striker = striker;
+	this.assist = assist;
+}
+
+function Game(date, scores, goals) {
+	this.date = date;
+	this.scores = scores;
+	this.goals = goals;
+}
+
+/* FUNÇÕES AUXILIARES */
+function getRandomInt(max) {
+	return Math.floor(Math.random() * Math.floor(max));
+}
+
+function getTime(scores) {
+	var min = Math.floor(scores.time / 60);
+	var sec = Math.floor(scores.time % 60);
+	return "[" + (min < 10 ? "0" : "") + min + ":" + (sec < 10 ? "0" : "") + sec + "]";
+}
+
+function pointDistance(p1, p2) {
+	var d1 = p1.x - p2.x;
+	var d2 = p1.y - p2.y;
+	return Math.sqrt(d1 * d1 + d2 * d2);
+}
+
+function announce(msg, targetId, color, style) {
+	room.sendAnnouncement(msg, targetId, color !== undefined ? color : 0xFFFFFF, style || "normal", 1);
+}
+
+/* GERENCIAMENTO DE MAPAS E MODOS */
+function carregarMapaTreino() {
+	currentMode = "treino";
+	room.stopGame();
+	room.setCustomStadium(treinoMap);
+	room.setScoreLimit(0);
+	room.setTimeLimit(0);
+	announce("⚽ Modo TREINO ativado! Fique à vontade para praticar.", null, 0x2ED573, "bold");
+}
+
+function iniciarPartida(modoForcado) {
+	updateTeams();
+	var total = players.length;
+	var stadiumName = mapX1;
+	var modeLabel = "x1";
+
+	if (modoForcado === "x1") { stadiumName = mapX1; modeLabel = "x1"; }
+	else if (modoForcado === "x2") { stadiumName = mapX1; modeLabel = "x2"; }
+	else if (modoForcado === "x3") { stadiumName = mapX3; modeLabel = "x3"; }
+	else if (modoForcado === "x4") { stadiumName = mapX4; modeLabel = "x4"; }
+	else if (modoForcado === "x5") { stadiumName = mapX5; modeLabel = "x5"; }
+	else if (modoForcado === "x7") { stadiumName = mapX7; modeLabel = "x7"; }
+	else {
+		if (total <= 4) { stadiumName = mapX1; modeLabel = "x1"; }
+		else if (total <= 6) { stadiumName = mapX3; modeLabel = "x3"; }
+		else if (total <= 8) { stadiumName = mapX4; modeLabel = "x4"; }
+		else if (total < 10) { stadiumName = mapX5; modeLabel = "x5"; }
+		else { stadiumName = mapX7; modeLabel = "x7"; }
+	}
+
+	currentMode = "partida";
+	room.stopGame();
+	room.setDefaultStadium(stadiumName);
+	room.setScoreLimit(scoreLimitBig);
+	room.setTimeLimit(timeLimitBig);
+	var uniName = aplicarUniforme();
+	equilibrarLados();
+	announce("🔥 Modo PARTIDA (" + modeLabel + ") ativado! Mapa: " + stadiumName + " | Uni: " + uniName + ".", null, 0xFFA502, "bold");
+	setTimeout(() => { room.startGame(); }, 800);
+}
+
+function selecionarMapaPorJogadores() {
+	iniciarPartida(null);
+}
+
+/* BOTÕES DE TIME */
+function topBtn() {
+	if (teamS.length === 0) return;
+	if (teamR.length === teamB.length) {
+		if (teamS.length > 1) {
+			room.setPlayerTeam(teamS[0].id, Team.RED);
+			room.setPlayerTeam(teamS[1].id, Team.BLUE);
+		}
+	} else if (teamR.length < teamB.length) {
+		room.setPlayerTeam(teamS[0].id, Team.RED);
+	} else {
+		room.setPlayerTeam(teamS[0].id, Team.BLUE);
+	}
+}
+
+function randomBtn() {
+	if (teamS.length === 0) return;
+	if (teamR.length === teamB.length && teamS.length > 1) {
+		var r = getRandomInt(teamS.length);
+		var p1 = teamS[r];
+		room.setPlayerTeam(p1.id, Team.RED);
+		var rest = teamS.filter(s => s.id !== p1.id);
+		room.setPlayerTeam(rest[getRandomInt(rest.length)].id, Team.BLUE);
+	} else if (teamR.length < teamB.length) {
+		room.setPlayerTeam(teamS[getRandomInt(teamS.length)].id, Team.RED);
+	} else {
+		room.setPlayerTeam(teamS[getRandomInt(teamS.length)].id, Team.BLUE);
+	}
+}
+
+function blueToSpecBtn() {
+	resettingTeams = true;
+	setTimeout(() => { resettingTeams = false; }, 100);
+	for (var i = teamB.length - 1; i >= 0; i--) {
+		room.setPlayerTeam(teamB[i].id, Team.SPECTATORS);
+	}
+}
+
+function redToSpecBtn() {
+	resettingTeams = true;
+	setTimeout(() => { resettingTeams = false; }, 100);
+	for (var i = teamR.length - 1; i >= 0; i--) {
+		room.setPlayerTeam(teamR[i].id, Team.SPECTATORS);
+	}
+}
+
+function resetBtn() {
+	resettingTeams = true;
+	setTimeout(() => { resettingTeams = false; }, 100);
+	teamB.concat(teamR).forEach(p => room.setPlayerTeam(p.id, Team.SPECTATORS));
+}
+
+function blueToRedBtn() {
+	resettingTeams = true;
+	setTimeout(() => { resettingTeams = false; }, 100);
+	teamB.forEach(p => room.setPlayerTeam(p.id, Team.RED));
+}
+
+/* FUNÇÕES DE JOGADORES */
+function getEP(player) {
+	return extendedP.find(a => a[eP.ID] === player.id) || null;
+}
+
+function getAuth(player) {
+	var ep = getEP(player);
+	return ep ? ep[eP.AUTH] : null;
+}
+
+function getAFK(player) {
+	var ep = getEP(player);
+	return ep ? ep[eP.AFK] : false;
+}
+
+function setAFK(player, value) {
+	var ep = getEP(player);
+	if (ep) ep[eP.AFK] = value;
+}
+
+function getActivity(player) {
+	var ep = getEP(player);
+	return ep ? ep[eP.ACT] : 0;
+}
+
+function setActivity(player, value) {
+	var ep = getEP(player);
+	if (ep) {
+		ep[eP.ACT] = value;
+		if (value === 0) ep[eP.WARN] = false;
+	}
+}
+
+function getGK(player) {
+	var ep = getEP(player);
+	return ep ? ep[eP.GK] : 0;
+}
+
+function setGK(player, value) {
+	var ep = getEP(player);
+	if (ep) ep[eP.GK] = value;
+}
+
+function getMute(player) {
+	var ep = getEP(player);
+	return ep ? ep[eP.MUTE] : false;
+}
+
+function setMute(player, value) {
+	var ep = getEP(player);
+	if (ep) ep[eP.MUTE] = value;
+}
+
+function updateTeams() {
+	players = room.getPlayerList().filter(p => p.id !== 0 && !getAFK(p));
+	teamR = players.filter(p => p.team === Team.RED);
+	teamB = players.filter(p => p.team === Team.BLUE);
+	teamS = players.filter(p => p.team === Team.SPECTATORS);
+}
+
+/* ANTI-AFK SEM KICK (apenas aviso suave, sem remover ninguém) */
+function handleInactivity() {
+	if (!countAFK || currentMode === "treino" || (teamR.length + teamB.length) <= 1) return;
+
+	var activePlayers = teamR.concat(teamB);
+	for (var i = 0; i < activePlayers.length; i++) {
+		var p = activePlayers[i];
+		setActivity(p, getActivity(p) + 1);
+	}
+
+	var warnTicks = Math.max(1, (afkLimitSeconds - 15) * 60);
+
+	for (var j = 0; j < extendedP.length; j++) {
+		var ep = extendedP[j];
+		var pl = room.getPlayer(ep[eP.ID]);
+		if (!pl) continue;
+
+		if (!ep[eP.WARN] && ep[eP.ACT] >= warnTicks) {
+			ep[eP.WARN] = true;
+			announce("Ei @" + pl.name + ", você tá parado há um tempo — se quiser, já volta pro lance!", pl.id, 0xFF4757, "bold");
+		}
+	}
+}
+
+/* CONTROLE DE PARTIDA */
+function checkTime() {
+	if (currentMode === "treino") return;
+	const scores = room.getScores();
+	if (!scores) return;
+	game.scores = scores;
+
+	if (scores.timeLimit !== 0 && Math.abs(scores.time - scores.timeLimit) <= 0.02) {
+		if (scores.red !== scores.blue) {
+			if (!checkTimeVariable) {
+				checkTimeVariable = true;
+				setTimeout(() => { checkTimeVariable = false; }, 3000);
+				scores.red > scores.blue ? endGame(Team.RED) : endGame(Team.BLUE);
+				setTimeout(() => { room.stopGame(); }, 2000);
+			}
+			return;
+		}
+		if (!goldenGoal) {
+			goldenGoal = true;
+			announce("⚡ Tempo esgotado! GOL DE OURO — quem marcar vence!", null, 0xFFEAA7, "bold");
+		}
+	}
+}
+
+function endGame(winner) {
+	const scores = room.getScores();
+	game.scores = scores;
+	var totalPoss = Rposs + Bposs;
+	var rp = totalPoss > 0 ? ((Rposs / totalPoss) * 100).toFixed(1) : "50.0";
+	var bp = totalPoss > 0 ? ((Bposs / totalPoss) * 100).toFixed(1) : "50.0";
+	lastWinner = winner;
+	endGameVariable = true;
+
+	if (winner === Team.RED) {
+		streak++;
+		announce("🔴 Time Vermelho venceu por " + scores.red + " x " + scores.blue + "! Sequência: " + streak + " 🏆", null, 0xFF6B81, "bold");
+	} else if (winner === Team.BLUE) {
+		streak = 1;
+		announce("🔵 Time Azul venceu por " + scores.blue + " x " + scores.red + "! Sequência: " + streak + " 🏆", null, 0x70A1FF, "bold");
+	} else {
+		streak = 0;
+		announce("🤝 Fim de jogo: EMPATE!", null, 0xDFE4EA, "bold");
+	}
+
+	announce("📊 Posse de bola: 🔴 " + rp + "%  x  " + bp + "% 🔵", null, 0xFFFFFF, "normal");
+	updateStats();
+}
+
+/* ESTATÍSTICAS */
+function getOrCreateStats(player) {
+	var auth = getAuth(player);
+	var raw = auth ? localStorage.getItem(auth) : null;
+	if (raw) return JSON.parse(raw);
+	return [0, 0, 0, 0, "0.00", 0, 0, 0, 0, "0.00", "player", player.name];
+}
+
+function saveStats(player, stats) {
+	var auth = getAuth(player);
+	if (auth) localStorage.setItem(auth, JSON.stringify(stats));
+}
+
+function getLastTouchOfTheBall() {
+	const ballPosition = room.getBallPosition();
+	if (!ballPosition) return;
+	updateTeams();
+	for (var i = 0; i < players.length; i++) {
+		if (players[i].position != null) {
+			if (pointDistance(players[i].position, ballPosition) < triggerDistance) {
+				activePlay = true;
+				if (lastTeamTouched === players[i].team && lastPlayersTouched[0] != null && lastPlayersTouched[0].id !== players[i].id) {
+					lastPlayersTouched[1] = lastPlayersTouched[0];
+					lastPlayersTouched[0] = players[i];
+				}
+				lastTeamTouched = players[i].team;
+			}
+		}
+	}
+}
+
+function getStats() {
+	if (!activePlay) return;
+	updateTeams();
+	lastTeamTouched === Team.RED ? Rposs++ : Bposs++;
+	var ballPosition = room.getBallPosition();
+	if (!ballPosition) return;
+	point[1] = point[0];
+	point[0] = ballPosition;
+	ballSpeed = (pointDistance(point[0], point[1]) * 60 * 60 * 60) / 15000;
+
+	var kR = [-1, Infinity];
+	for (var i = 0; i < teamR.length; i++) {
+		if (teamR[i].position && teamR[i].position.x < kR[1]) {
+			kR = [teamR[i], teamR[i].position.x];
+		}
+	}
+	if (kR[0] !== -1) setGK(kR[0], getGK(kR[0]) + 1);
+
+	var kB = [-1, -Infinity];
+	for (var j = 0; j < teamB.length; j++) {
+		if (teamB[j].position && teamB[j].position.x > kB[1]) {
+			kB = [teamB[j], teamB[j].position.x];
+		}
+	}
+	if (kB[0] !== -1) setGK(kB[0], getGK(kB[0]) + 1);
+
+	findGK();
+}
+
+function findGK() {
+	var tab = [[-1, ""], [-1, ""]];
+	for (var i = 0; i < extendedP.length; i++) {
+		var p = room.getPlayer(extendedP[i][eP.ID]);
+		if (!p) continue;
+		if (p.team === Team.RED && extendedP[i][eP.GK] > tab[0][0]) {
+			tab[0] = [extendedP[i][eP.GK], p];
+		} else if (p.team === Team.BLUE && extendedP[i][eP.GK] > tab[1][0]) {
+			tab[1] = [extendedP[i][eP.GK], p];
+		}
+	}
+	GKList = [tab[0][1], tab[1][1]];
+}
+
+function updateStats() {
+	if (currentMode === "treino" || !game || !game.scores) return;
+
+	var allParticipants = allReds.concat(allBlues);
+	for (var i = 0; i < allReds.length; i++) {
+		var stR = getOrCreateStats(allReds[i]);
+		stR[Ss.GA]++;
+		stR[Ss.NK] = allReds[i].name;
+		lastWinner === Team.RED ? stR[Ss.WI]++ : lastWinner === Team.BLUE ? stR[Ss.LS]++ : stR[Ss.DR]++;
+		stR[Ss.WR] = ((100 * stR[Ss.WI]) / stR[Ss.GA]).toFixed(1);
+		saveStats(allReds[i], stR);
+	}
+	for (var j = 0; j < allBlues.length; j++) {
+		var stB = getOrCreateStats(allBlues[j]);
+		stB[Ss.GA]++;
+		stB[Ss.NK] = allBlues[j].name;
+		lastWinner === Team.BLUE ? stB[Ss.WI]++ : lastWinner === Team.RED ? stB[Ss.LS]++ : stB[Ss.DR]++;
+		stB[Ss.WR] = ((100 * stB[Ss.WI]) / stB[Ss.GA]).toFixed(1);
+		saveStats(allBlues[j], stB);
+	}
+	for (var g = 0; g < game.goals.length; g++) {
+		var gl = game.goals[g];
+		if (gl.striker && allParticipants.some(p => p.id === gl.striker.id)) {
+			var stS = getOrCreateStats(gl.striker);
+			stS[Ss.GL]++;
+			saveStats(gl.striker, stS);
+		}
+		if (gl.assist && allParticipants.some(p => p.id === gl.assist.id)) {
+			var stA = getOrCreateStats(gl.assist);
+			stA[Ss.AS]++;
+			saveStats(gl.assist, stA);
+		}
+	}
+	if (GKList[0] && allReds.some(p => p.id === GKList[0].id)) {
+		var stGKR = getOrCreateStats(GKList[0]);
+		stGKR[Ss.GK]++;
+		if (game.scores.blue === 0) stGKR[Ss.CS]++;
+		stGKR[Ss.CP] = ((100 * stGKR[Ss.CS]) / stGKR[Ss.GK]).toFixed(1);
+		saveStats(GKList[0], stGKR);
+	}
+	if (GKList[1] && allBlues.some(p => p.id === GKList[1].id)) {
+		var stGKB = getOrCreateStats(GKList[1]);
+		stGKB[Ss.GK]++;
+		if (game.scores.red === 0) stGKB[Ss.CS]++;
+		stGKB[Ss.CP] = ((100 * stGKB[Ss.CS]) / stGKB[Ss.GK]).toFixed(1);
+		saveStats(GKList[1], stGKB);
+	}
+}
+
+function getRankingArray(statIndex) {
+	var arr = [];
+	Object.keys(localStorage).forEach(function (key) {
+		if (!["player_name", "view_mode", "geo", "avatar", "player_auth_key"].includes(key)) {
+			try {
+				var parsed = JSON.parse(localStorage.getItem(key));
+				if (Array.isArray(parsed) && parsed.length >= 12) {
+					arr.push([parsed[Ss.NK], parsed[statIndex]]);
+				}
+			} catch (e) {}
+		}
+	});
+	arr.sort((a, b) => b[1] - a[1]);
+	return arr;
+}
+
+function formatRanking(title, statIndex, targetId) {
+	var list = getRankingArray(statIndex);
+	if (list.length === 0) {
+		announce("Ainda não há dados suficientes para o ranking de " + title + ".", targetId, 0xDFE4EA);
+		return;
+	}
+	var top = list.slice(0, 5).map((item, idx) => "#" + (idx + 1) + " " + item[0] + " (" + item[1] + ")").join(" | ");
+	announce("🏆 Top " + title + ": " + top, targetId, 0xFFEAA7, "bold");
+}
+
+setInterval(() => {
+	var configs = [
+		["Jogos", Ss.GA],
+		["Vitórias", Ss.WI],
+		["Gols", Ss.GL],
+		["Assistências", Ss.AS],
+		["Clean Sheets (CS)", Ss.CS]
+	];
+	var current = configs[statNumber % configs.length];
+	formatRanking(current[0], current[1], null);
+	statNumber++;
+}, statInterval * 60 * 1000);
+
+/* EVENTOS */
+room.onPlayerJoin = function (player) {
+	var color = chatPalette[colorIndex % chatPalette.length];
+	colorIndex++;
+	extendedP.push([player.id, player.auth, player.conn, false, 0, 0, false, color, false]);
+	updateTeams();
+
+	var st = getOrCreateStats(player);
+	var badge = getPlayerBadge(st);
+
+	announce("👋 Bem-vindo(a), " + player.name + "! Use !ajuda, !manual ou !tutorial para ver os comandos.", player.id, 0x55EFC4, "bold");
+	if (st[Ss.RL] === "master" || st[Ss.RL] === "admin") {
+		room.setPlayerAdmin(player.id, true);
+		announce(badge.tag + " " + player.name + " entrou na sala!", null, badge.color, "bold");
+	}
+};
+
+room.onPlayerLeave = function (player) {
+	extendedP = extendedP.filter(ep => ep[eP.ID] !== player.id);
+	updateTeams();
+	if (currentMode === "partida") equilibrarLados();
+};
+
+room.onPlayerKicked = function (kickedPlayer, reason, ban, byPlayer) {
+	if (ban) banList.push([kickedPlayer.name, kickedPlayer.id]);
+};
+
+room.onPlayerTeamChange = function (changedPlayer, byPlayer) {
+	if (changedPlayer.id === 0) {
+		room.setPlayerTeam(0, Team.SPECTATORS);
+		return;
+	}
+	if (getAFK(changedPlayer) && changedPlayer.team !== Team.SPECTATORS) {
+		room.setPlayerTeam(changedPlayer.id, Team.SPECTATORS);
+		announce(changedPlayer.name + " está em modo AFK!", null, 0xDFE4EA);
+		return;
+	}
+	updateTeams();
+	if (changedPlayer.team === Team.SPECTATORS) setActivity(changedPlayer, 0);
+};
+
+room.onPlayerActivity = function (player) {
+	setActivity(player, 0);
+};
+
+room.onPlayerBallKick = function (player) {
+	if (lastPlayersTouched[0] == null || player.id !== lastPlayersTouched[0].id) {
+		activePlay = true;
+		lastTeamTouched = player.team;
+		lastPlayersTouched[1] = lastPlayersTouched[0];
+		lastPlayersTouched[0] = player;
+	}
+};
+
+room.onGameStart = function (byPlayer) {
+	game = new Game(Date.now(), room.getScores(), []);
+	countAFK = true;
+	activePlay = false;
+	goldenGoal = false;
+	endGameVariable = false;
+	lastPlayersTouched = [null, null];
+	Rposs = 0;
+	Bposs = 0;
+	GKList = ["", ""];
+	allReds = teamR.slice();
+	allBlues = teamB.slice();
+
+	extendedP.forEach(ep => {
+		ep[eP.GK] = 0;
+		ep[eP.ACT] = 0;
+		ep[eP.WARN] = false;
+	});
+};
+
+room.onGameStop = function (byPlayer) {
+	if (currentMode === "treino") return;
+	if (byPlayer && byPlayer.id === 0 && endGameVariable) {
+		updateTeams();
+		if (lastWinner === Team.RED) {
+			blueToSpecBtn();
+		} else if (lastWinner === Team.BLUE) {
+			redToSpecBtn();
+			blueToRedBtn();
+		} else {
+			resetBtn();
+		}
+		setTimeout(() => { topBtn(); }, 400);
+		setTimeout(() => { room.startGame(); }, 2000);
+	}
+};
+
+room.onTeamGoal = function (team) {
+	activePlay = false;
+	countAFK = false;
+	const scores = room.getScores();
+	game.scores = scores;
+
+	var spd = ballSpeed.toFixed(1);
+	var teamEmoji = team === Team.RED ? "🔴" : "🔵";
+
+	if (lastPlayersTouched[0] != null && lastPlayersTouched[0].team === team) {
+		var phrase = goalPhrases[getRandomInt(goalPhrases.length)];
+		if (lastPlayersTouched[1] != null && lastPlayersTouched[1].team === team) {
+			announce("⚽ " + getTime(scores) + " " + phrase + " Gol de " + lastPlayersTouched[0].name + " (assist. de " + lastPlayersTouched[1].name + ") • " + spd + " km/h " + teamEmoji, null, 0xFFEAA7, "bold");
+			game.goals.push(new Goal(scores.time, team, lastPlayersTouched[0], lastPlayersTouched[1]));
+		} else {
+			announce("⚽ " + getTime(scores) + " " + phrase + " Gol de " + lastPlayersTouched[0].name + " • " + spd + " km/h " + teamEmoji, null, 0xFFEAA7, "bold");
+			game.goals.push(new Goal(scores.time, team, lastPlayersTouched[0], null));
+		}
+	} else if (lastPlayersTouched[0] != null) {
+		var ogPhrase = ownGoalPhrases[getRandomInt(ownGoalPhrases.length)];
+		announce("😂 " + getTime(scores) + " " + ogPhrase + " (" + lastPlayersTouched[0].name + ") • " + spd + " km/h " + teamEmoji, null, 0xFF7675, "bold");
+		game.goals.push(new Goal(scores.time, team, null, null));
+	}
+
+	if (scores.scoreLimit !== 0 && (scores.red === scores.scoreLimit || scores.blue === scores.scoreLimit || goldenGoal)) {
+		endGame(team);
+		goldenGoal = false;
+		setTimeout(() => { room.stopGame(); }, 1000);
+	}
+};
+
+room.onPositionsReset = function () {
+	countAFK = true;
+	lastPlayersTouched = [null, null];
+};
+
+/* COMANDOS E CHAT PERSONALIZADO */
+room.onPlayerChat = function (player, rawMessage) {
+	var parts = rawMessage.trim().split(/\s+/);
+	var cmd = parts[0].toLowerCase();
+	var arg1 = parts[1] ? parts[1].toLowerCase() : "";
+
+	if (player.team !== Team.SPECTATORS) setActivity(player, 0);
+
+	/* === MODOS DE SALA E UNIFORMES === */
+	if (cmd === "!treino" || cmd === "!treinar") {
+		carregarMapaTreino();
+		return false;
+	}
+	if (cmd === "!partida") {
+		iniciarPartida(null);
+		return false;
+	}
+	if (cmd === "!partidax1") { iniciarPartida("x1"); return false; }
+	if (cmd === "!partidax2") { iniciarPartida("x2"); return false; }
+	if (cmd === "!partidax3") { iniciarPartida("x3"); return false; }
+	if (cmd === "!partidax4") { iniciarPartida("x4"); return false; }
+	if (cmd === "!partidax5") { iniciarPartida("x5"); return false; }
+	if (cmd === "!partidax7") { iniciarPartida("x7"); return false; }
+	if (cmd === "!uni" || cmd === "!uniforme") {
+		var uName = aplicarUniforme();
+		announce("👕 Uniforme alterado para: " + uName + "!", null, 0x55EFC4, "bold");
+		return false;
+	}
+
+	/* === ZOEIRA COM !random #id === */
+	if (cmd === "!random") {
+		if (!parts[1]) {
+			announce("Use: !random #id (ex.: !random #14)", player.id, 0xDFE4EA);
+			return false;
+		}
+		var idClean = parts[1].startsWith("#") ? parts[1].substring(1) : parts[1];
+		var targetId = Number.parseInt(idClean, 10);
+		if (Number.isNaN(targetId)) {
+			announce("ID inválido! Use o formato: !random #14", player.id, 0xFF7675);
+			return false;
+		}
+		var targetPlayer = room.getPlayer(targetId);
+		if (!targetPlayer) {
+			announce("Nenhum jogador encontrado com o ID #" + targetId + ".", player.id, 0xFF7675);
+			return false;
+		}
+		var fraseRandom = randomRoastPhrases[getRandomInt(randomRoastPhrases.length)].replace("{target}", targetPlayer.name);
+		announce("🎲 [RANDOM] " + fraseRandom, null, 0xFFEAA7, "bold");
+		return false;
+	}
+
+	/* === ELOGIO COM !good #id === */
+	if (cmd === "!good") {
+		if (!parts[1]) {
+			announce("Use: !good #id (ex.: !good #14)", player.id, 0xDFE4EA);
+			return false;
+		}
+		var idGoodClean = parts[1].startsWith("#") ? parts[1].substring(1) : parts[1];
+		var targetGoodId = Number.parseInt(idGoodClean, 10);
+		if (Number.isNaN(targetGoodId)) {
+			announce("ID inválido! Use o formato: !good #14", player.id, 0xFF7675);
+			return false;
+		}
+		var targetGoodPlayer = room.getPlayer(targetGoodId);
+		if (!targetGoodPlayer) {
+			announce("Nenhum jogador encontrado com o ID #" + targetGoodId + ".", player.id, 0xFF7675);
+			return false;
+		}
+		var fraseGood = goodPraisePhrases[getRandomInt(goodPraisePhrases.length)].replace("{target}", targetGoodPlayer.name);
+		announce("🌟 [GOOD] " + fraseGood, null, 0x55EFC4, "bold");
+		return false;
+	}
+
+	/* === AJUDA, MANUAL E TUTORIAL === */
+	if (cmd === "!ajuda" || cmd === "!help") {
+		announce("📌 Comandos principais: !treino | !partida | !uni | !random #id | !good #id | !tutorial | !manual | !me | !stats | !gols | !assists | !cs | !afk | !bb", player.id, 0x74B9FF, "bold");
+		return false;
+	}
+
+	if (cmd === "!tutorial") {
+		if (!arg1 || arg1 === "pag1") {
+			announce("🎓 Tutorial (Pág. 1/4) — Treino & Modos: !treino / !treinar (abre mapa de treino livre sem limite) | !partida (inicia jogo com mapa automático: até 4 x1, até 6 x3, 7-8 x4, 9 x5, 10+ x7) | !partidax1 a !partidax7 (força o tamanho) | !uni (troca uniforme). Use !tutorial pag2", player.id, 0x55EFC4, "bold");
+		} else if (arg1 === "pag2") {
+			announce("🎓 Tutorial (Pág. 2/4) — Controles HaxBall & Resenha: Setas ou WASD = mover | X / Espaço / Barra = chutar | !random #id (zoeira pública no player) | !good #id (elogio público no player) | !afk (vai pra AFK sem ser kickado) | !bb / !cya (sai da sala). Use !tutorial pag3", player.id, 0x55EFC4, "bold");
+		} else if (arg1 === "pag3") {
+			announce("🎓 Tutorial (Pág. 3/4) — Stats & Rankings: !me / !stats (mostra seus números e cargo) | !gols (top gols) | !assists (top assistências) | !cs (top clean sheets sem tomar gol) | !vitorias (top vitórias) | !jogos (top partidas jogadas). Use !tutorial pag4", player.id, 0x55EFC4, "bold");
+		} else if (arg1 === "pag4") {
+			announce("🎓 Tutorial (Pág. 4/4) — Cargos: ⭐ Intermediário (200g) | 🚀 Avançado (350g) | ⚽ Artilheiro (500g) | 🔥 Lenda (1000g) | 🛠️ Servente (30a) | 🍽️ Garçom (80a) | 🧘 Monge (150a) | 🧤 Goleiro (40 CS) | 🧱 Muralha (100 CS) | 🎯 Veterano (50j).", player.id, 0x55EFC4, "bold");
+		} else {
+			announce("Use: !tutorial, !tutorial pag2, !tutorial pag3 ou !tutorial pag4", player.id, 0xDFE4EA);
+		}
+		return false;
+	}
+
+	if (cmd === "!manual") {
+		if (!arg1 || arg1 === "pag1") {
+			announce("📖 Manual (Pág. 1/4) — Modos & Mapas: !treino (abre mapa de treino livre) | !partida (inicia partida com mapa automático por qtd. de players) | !partidax1 a !partidax7 (força tamanho da partida) | !uni (troca uniforme dos times). Use !manual pag2", player.id, 0x81ECEC, "bold");
+		} else if (arg1 === "pag2") {
+			announce("📖 Manual (Pág. 2/4) — Resenha & Sala: !random #id (manda zoeira pública pro player do ID) | !good #id (manda elogio público pro player do ID) | !afk (entra/sai do modo AFK) | !bb / !cya (sai da sala de boa). Use !manual pag3", player.id, 0x81ECEC, "bold");
+		} else if (arg1 === "pag3") {
+			announce("📖 Manual (Pág. 3/4) — Stats & Rankings: !me / !stats (mostra seus números e cargo) | !gols (top artilheiros) | !assists (top garçons) | !cs (top goleiros sem sofrer gol) | !vitorias (top vencedores) | !jogos (quem mais jogou). Use !manual pag4", player.id, 0x81ECEC, "bold");
+		} else if (arg1 === "pag4") {
+			announce("📖 Manual (Pág. 4/4) — Cargos: ⭐ Intermediário (200g) | 🚀 Avançado (350g) | ⚽ Artilheiro (500g) | 🔥 Lenda (1000g) | 🛠️ Servente (30a) | 🍽️ Garçom (80a) | 🧘 Monge (150a) | 🧤 Goleiro (40 CS) | 🧱 Muralha (100 CS) | 🎯 Veterano (50j).", player.id, 0x81ECEC, "bold");
+		} else if (arg1 === "adm") {
+			if (player.admin) {
+				announce("🛡️ Manual ADM: !claim <senha> (vira dono/adm) | !setadmin #id (dá adm) | !removeadmin #id (tira adm) | !mute <min> #id (muta) | !unmute all/#id (desmuta) | !slow <seg> (chat lento) | !endslow (tira slow) | !clearbans (limpa bans) | !reset (zera times).", player.id, 0xFFA502, "bold");
+			} else {
+				announce("Esse manual é apenas para administradores!", player.id, 0xFF6B81);
+			}
+		} else {
+			announce("Use: !manual, !manual pag2, !manual pag3, !manual pag4" + (player.admin ? " ou !manual adm" : ""), player.id, 0xDFE4EA);
+		}
+		return false;
+	}
+
+	/* === STATS === */
+	if (cmd === "!me" || cmd === "!stats") {
+		var s = getOrCreateStats(player);
+		var badge = getPlayerBadge(s);
+		announce(badge.tag + " " + player.name + " → Jogos: " + s[Ss.GA] + " | V: " + s[Ss.WI] + " | E: " + s[Ss.DR] + " | D: " + s[Ss.LS] + " (" + s[Ss.WR] + "%) | Gols: " + s[Ss.GL] + " | Assists: " + s[Ss.AS] + " | CS: " + s[Ss.CS] + " (" + s[Ss.CP] + "%)", player.id, badge.color, "bold");
+		return false;
+	}
+	if (cmd === "!gols" || cmd === "!goals") { formatRanking("Gols", Ss.GL, player.id); return false; }
+	if (cmd === "!assists") { formatRanking("Assistências", Ss.AS, player.id); return false; }
+	if (cmd === "!cs") { formatRanking("Clean Sheets", Ss.CS, player.id); return false; }
+	if (cmd === "!vitorias" || cmd === "!wins") { formatRanking("Vitórias", Ss.WI, player.id); return false; }
+	if (cmd === "!jogos" || cmd === "!games") { formatRanking("Jogos", Ss.GA, player.id); return false; }
+
+	/* === AFK E SAÍDA === */
+	if (cmd === "!afk") {
+		if (player.team !== Team.SPECTATORS) room.setPlayerTeam(player.id, Team.SPECTATORS);
+		setAFK(player, !getAFK(player));
+		announce(player.name + (getAFK(player) ? " foi pro modo AFK." : " saiu do AFK e voltou!"), null, 0xDFE4EA);
+		updateTeams();
+		return false;
+	}
+	if (cmd === "!afks") {
+		var afks = extendedP.filter(e => e[eP.AFK]).map(e => {
+			var p = room.getPlayer(e[eP.ID]);
+			return p ? p.name : null;
+		}).filter(Boolean);
+		announce(afks.length ? "AFKs: " + afks.join(", ") : "Ninguém está AFK no momento.", player.id, 0xDFE4EA);
+		return false;
+	}
+	if (["!bb", "!bye", "!cya", "!flw"].includes(cmd)) {
+		room.kickPlayer(player.id, "Valeu por jogar! Até mais!", false);
+		return false;
+	}
+
+	/* === ADMIN === */
+	if (cmd === "!claim") {
+		if (parts[1] === adminPassword) {
+			room.setPlayerAdmin(player.id, true);
+			var stClaim = getOrCreateStats(player);
+			stClaim[Ss.RL] = "master";
+			saveStats(player, stClaim);
+			announce("🛡️ " + player.name + " agora é Dono/Admin da sala!", null, 0xFF4757, "bold");
+		} else {
+			announce("Senha incorreta.", player.id, 0xFF6B81);
+		}
+		return false;
+	}
+
+	if (cmd === "!reset" && player.admin) {
+		resetBtn();
+		announce("Times resetados por " + player.name + ".", null, 0xFFA502);
+		return false;
+	}
+
+	if ((cmd === "!setadmin" || cmd === "!admin") && player.admin && parts[1] && parts[1][0] === "#") {
+		var idA = Number.parseInt(parts[1].substring(1));
+		var targetA = room.getPlayer(idA);
+		if (targetA) {
+			var stA = getOrCreateStats(targetA);
+			stA[Ss.RL] = "admin";
+			saveStats(targetA, stA);
+			room.setPlayerAdmin(targetA.id, true);
+			announce("🛡️ " + targetA.name + " agora é Administrador!", null, 0xFFA502, "bold");
+		}
+		return false;
+	}
+
+	if ((cmd === "!removeadmin" || cmd === "!setplayer") && player.admin && parts[1] && parts[1][0] === "#") {
+		var idR = Number.parseInt(parts[1].substring(1));
+		var targetR = room.getPlayer(idR);
+		if (targetR) {
+			var stR = getOrCreateStats(targetR);
+			stR[Ss.RL] = "player";
+			saveStats(targetR, stR);
+			room.setPlayerAdmin(targetR.id, false);
+			announce(targetR.name + " não é mais Administrador.", null, 0xDFE4EA);
+		}
+		return false;
+	}
+
+	if (cmd === "!mute" && player.admin && parts.length >= 2) {
+		var mins = 3;
+		var targetStr = parts[1];
+		if (!Number.isNaN(Number.parseInt(parts[1])) && parts[2]) {
+			mins = Math.max(1, Number.parseInt(parts[1]));
+			targetStr = parts[2];
+		}
+		if (targetStr && targetStr[0] === "#") {
+			var tId = Number.parseInt(targetStr.substring(1));
+			var tPl = room.getPlayer(tId);
+			if (tPl && !tPl.admin) {
+				setMute(tPl, true);
+				announce("🔇 " + tPl.name + " foi mutado por " + mins + " minuto(s).", null, 0xFF7675);
+				setTimeout(() => { setMute(tPl, false); }, mins * 60 * 1000);
+			}
+		}
+		return false;
+	}
+
+	if (cmd === "!unmute" && player.admin && parts[1]) {
+		if (arg1 === "all") {
+			extendedP.forEach(ep => ep[eP.MUTE] = false);
+			announce("Todos foram desmutados.", null, 0x55EFC4);
+		} else if (parts[1][0] === "#") {
+			var uPl = room.getPlayer(Number.parseInt(parts[1].substring(1)));
+			if (uPl) {
+				setMute(uPl, false);
+				announce("🔊 " + uPl.name + " foi desmutado.", null, 0x55EFC4);
+			}
+		}
+		return false;
+	}
+
+	if (cmd === "!slow" && player.admin) {
+		slowMode = parts[1] && !Number.isNaN(Number.parseInt(parts[1])) ? Math.max(1, Number.parseInt(parts[1])) : 2;
+		announce("Modo lento ativado: " + slowMode + "s.", null, 0xFFEAA7);
+		return false;
+	}
+
+	if (cmd === "!endslow" && player.admin) {
+		slowMode = 0;
+		announce("Modo lento desativado.", null, 0x55EFC4);
+		return false;
+	}
+
+	if (cmd === "!clearbans" && player.admin) {
+		room.clearBans();
+		banList = [];
+		announce("Lista de bans limpa!", null, 0x55EFC4);
+		return false;
+	}
+
+	if (cmd.startsWith("!")) return false;
+
+	/* === BLOQUEIOS DE MUTE E SLOW MODE === */
+	if (getMute(player)) {
+		announce("Você está mutado no momento.", player.id, 0xFF7675);
+		return false;
+	}
+	if (slowMode > 0 && !player.admin) {
+		if (SMSet.has(player.id)) return false;
+		SMSet.add(player.id);
+		setTimeout(id => { SMSet.delete(id); }, slowMode * 1000, player.id);
+	}
+
+	/* === MENSAGEM COLORIDA ÚNICA POR JOGADOR + CARGO === */
+	var epChat = getEP(player);
+	var pColor = epChat ? epChat[eP.COLOR] : 0xFFFFFF;
+	var pBadge = getPlayerBadge(getOrCreateStats(player));
+	announce(pBadge.tag + " " + player.name + ": " + rawMessage, null, pColor, "normal");
+	return false;
+};
+
+var tickCount = 0;
+room.onGameTick = function () {
+	tickCount++;
+	getLastTouchOfTheBall();
+	// Roda posse/velocidade/tempo a cada 3 ticks e AFK a cada 10 ticks para evitar lag
+	if (tickCount % 3 === 0) {
+		getStats();
+		checkTime();
+	}
+	if (tickCount % 10 === 0) {
+		handleInactivity();
+	}
+};
